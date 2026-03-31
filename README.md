@@ -1,6 +1,6 @@
 # Concert Booking System
 
-Aplikacja do przeglądania koncertów, wybierania miejsc, składania rezerwacji z limitem czasu (hold 10 minut), symulacji płatności oraz pobierania biletu w PDF z kodem QR. Backend kładzie nacisk na **spójność danych w transakcjach** (blokady pesymistyczne w Doctrine) oraz **asynchroniczne zwalnianie nieopłaconych rezerwacji** przez Symfony Messenger.
+Aplikacja do przeglądania koncertów, wybierania miejsc, składania rezerwacji z limitem czasu (hold 10 minut), symulacji płatności oraz pobierania biletu w PDF z kodem QR. Backend kładzie nacisk na **spójność danych w transakcjach** ([blokady pesymistyczne](#blokady-pesymistyczne) w Doctrine) oraz **asynchroniczne zwalnianie nieopłaconych rezerwacji** przez Symfony Messenger.
 
 ## Podgląd
 
@@ -8,11 +8,58 @@ Aplikacja do przeglądania koncertów, wybierania miejsc, składania rezerwacji 
 
 ## Struktura repozytorium
 
-| Katalog / plik | Opis |
-|----------------|------|
-| `backend/` | API Symfony + API Platform + Doctrine |
-| `frontend/` | SPA Vue 3 (Vite) + Vuetify |
-| `docker-compose.yml` | MySQL 8 do lokalnego developmentu |
+### Katalog główny
+
+| Element | Opis |
+|---------|------|
+| `backend/` | API Symfony 7, API Platform, Doctrine ORM, Messenger, testy |
+| `frontend/` | SPA Vue 3 (Vite) + Vuetify, proxy do API |
+| `docker-compose.yml` | MySQL 8 do lokalnego developmentu (port hosta domyślnie **3307**) |
+| `.github/workflows/` | CI na GitHub Actions (PHPUnit, Psalm, PHP CS Fixer, ESLint, build Vite) |
+| `preview.webp` | Zrzut ekranu interfejsu (mapa miejsc) |
+| `.env.docker.example` | Szablon zmiennych dla Dockera (skopiuj do `.env` w katalogu głównym) |
+
+### Backend (`backend/`)
+
+| Ścieżka | Zawartość |
+|---------|-----------|
+| `config/` | Bundles, routing, `packages/` (Doctrine, API Platform, Messenger, Nelmio CORS, itd.) |
+| `migrations/` | Migracje schematu bazy |
+| `public/` | Front kontrolera (`index.php`) |
+| `src/Command/` | Komendy konsolowe (`app:seed-demo`) |
+| `src/Controller/` | Akcje poza API Platform (np. PDF biletu, symulacja płatności) |
+| `src/Entity/` | Encje Doctrine: `Concert`, `Seat`, `Reservation` |
+| `src/Enum/` | `SeatStatus`, `ReservationStatus` |
+| `src/Message/` + `src/MessageHandler/` | Wiadomość `ExpireReservationMessage` i jej obsługa (Messenger) |
+| `src/Repository/` | Repozytoria z metodami `findAndLock` (blokady pesymistyczne) |
+| `src/Service/` | Logika domenowa m.in. `BookingService` (rezerwacja, płatność) |
+| `src/State/` | Procesory API Platform (np. tworzenie rezerwacji) |
+| `tests/Integration/`, `tests/Unit/` | Testy API (SQLite) i jednostkowe |
+
+### Frontend (`frontend/`)
+
+| Ścieżka | Zawartość |
+|---------|-----------|
+| `src/views/BookingView.vue` | Główny widok: wybór koncertu, mapa miejsc, kroki rezerwacji |
+| `src/api/client.js` | Klient HTTP (Axios) |
+| `src/router/` | Vue Router |
+| `vite.config.js` | Proxy `/api` → backend w trybie dev |
+
+## Blokady pesymistyczne
+
+**Pessimistic locking** w tym projekcie to **pesymistyczne blokady zapisu** Doctrine: `LockMode::PESSIMISTIC_WRITE`. W MySQL (InnoDB) odpowiada to zwykle zapytaniu **`SELECT … FOR UPDATE`** — wiersz jest zablokowany do zakończenia bieżącej transakcji, więc inne sesje nie mogą w tym czasie zmodyfikować tego samego rekordu w sposób powodujący wyścig.
+
+**Dlaczego w transakcji:** blokada ma sens tylko w obrębie aktywnej transakcji SQL. W kodzie operacje biznesowe są owinięte w `EntityManager::wrapInTransaction(...)`, żeby odczyt z blokadą, walidacja i zapis (`flush`) działy jako jedna atomowa całość.
+
+**Gdzie w projekcie:**
+
+1. **Rezerwacja miejsca** — `SeatRepository::findAndLock()` ładuje wiersz `Seat` z `PESSIMISTIC_WRITE`. Dopiero po sprawdzeniu, że miejsce jest `Available`, tworzona jest rezerwacja `Pending`, a status miejsca zmieniany na `Reserved`. Dwie równoległe prośby o to samo miejsce są **szeregowane przez bazę**: druga transakcja czeka na pierwszą; po zwolnieniu blokady widzi już zaktualizowany stan i może zakończyć się błędem „miejsce niedostępne” zamiast nadpisać pierwszą rezerwację.
+
+2. **Płatność** — w `BookingService::markPaid()` rezerwacja jest ładowana przez `EntityManager::find(..., LockMode::PESSIMISTIC_WRITE)`, aby nie kolidować z równoległą zmianą statusu (np. wygaśnięciem holdu).
+
+3. **Wygaszenie rezerwacji** — `ExpireReservationMessageHandler` używa `ReservationRepository::findAndLock()`, żeby bezpiecznie sprawdzić status, ewentualnie zwolnić miejsce i ustawić rezerwację jako wygasłą bez wyścigu z inną operacją na tym samym wierszu.
+
+To uzupełnia model **„najpierw zablokuj wiersz, potem decyduj”** zamiast polegania wyłącznie na optymistycznej wersji rekordu przy dużej konkurencji o te same miejsca.
 
 ## Stack technologiczny
 
@@ -41,6 +88,7 @@ Aplikacja do przeglądania koncertów, wybierania miejsc, składania rezerwacji 
 - **PHPUnit** + **Symfony PHPUnit Bridge**
 - **Psalm**
 - **PHP CS Fixer** (reguła `@Symfony`)
+- **GitHub Actions** — workflow `.github/workflows/ci.yml` uruchamia na push/PR do `main`/`master` joby backendu (Composer, PHPUnit, Psalm, CS Fixer dry-run) oraz frontendu (`npm ci`, ESLint, produkcyjny build Vite)
 
 Przydatne skrypty Composer w `backend/`: `composer psalm`, `composer cs-fix`, `composer test`.
 
