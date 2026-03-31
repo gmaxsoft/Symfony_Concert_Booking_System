@@ -29,7 +29,7 @@ final class ExpireReservationMessageHandler
                 return;
             }
 
-            if ($reservation->getStatus() !== ReservationStatus::Pending) {
+            if (ReservationStatus::Pending !== $reservation->getStatus()) {
                 return;
             }
 

@@ -35,7 +35,7 @@ class BookingService
                 throw new \InvalidArgumentException('Seat not found.');
             }
 
-            if ($seat->getStatus() !== SeatStatus::Available) {
+            if (SeatStatus::Available !== $seat->getStatus()) {
                 throw new \RuntimeException('Seat is not available.');
             }
 
@@ -73,7 +73,7 @@ class BookingService
                 throw new \InvalidArgumentException('Reservation not found.');
             }
 
-            if ($reservation->getStatus() !== ReservationStatus::Pending) {
+            if (ReservationStatus::Pending !== $reservation->getStatus()) {
                 throw new \RuntimeException('Reservation cannot be paid in its current state.');
             }
 

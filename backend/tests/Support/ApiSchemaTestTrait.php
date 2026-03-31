@@ -48,15 +48,15 @@ trait ApiSchemaTestTrait
         /** @var array<string, mixed>|list<array<string, mixed>> $data */
         $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         if (isset($data['hydra:member']) && \is_array($data['hydra:member'])) {
-            /** @var list<array<string, mixed>> */
+            /* @var list<array<string, mixed>> */
             return $data['hydra:member'];
         }
         if (isset($data['member']) && \is_array($data['member'])) {
-            /** @var list<array<string, mixed>> */
+            /* @var list<array<string, mixed>> */
             return $data['member'];
         }
         if (\is_array($data) && array_is_list($data)) {
-            /** @var list<array<string, mixed>> */
+            /* @var list<array<string, mixed>> */
             return $data;
         }
 

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (PHP)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfiguracja PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ctype, iconv, mbstring, xml, pdo_sqlite, gd
+          coverage: none
+          tools: composer:v2
+
+      # W repozytorium nie ma backend/.env (gitignore). Potrzebne do cache:clear i narzędzi.
+      - name: Utworzono plik .env dla CI
+        run: |
+          {
+            echo 'APP_ENV=dev'
+            echo 'APP_DEBUG=0'
+            echo 'APP_SECRET=c0ffeebabec0ffeebabec0ffeebabec0ffee'
+            echo "DATABASE_URL=sqlite:///$PWD/var/ci.sqlite"
+            echo "MESSENGER_TRANSPORT_DSN=doctrine://default?auto_setup=1"
+            echo "DEFAULT_URI=http://localhost"
+            echo "CORS_ALLOW_ORIGIN=^https?://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?$"
+          } > .env
+
+      - name: Zainstalowano zależności Composer
+        run: composer install --prefer-dist --no-progress --no-interaction --ignore-platform-req=ext-redis
+
+      - name: Uruchomiono PHPUnit
+        run: php bin/phpunit
+
+      - name: Uruchomiono Psalm
+        run: vendor/bin/psalm --no-cache --output-format=github
+
+      - name: Sprawdzono styl kodu (PHP CS Fixer, dry-run)
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff --verbose
+
+  frontend:
+    name: Frontend (Node)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfiguracja Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Zainstalowano zależności npm
+        run: npm ci
+
+      - name: Uruchomiono ESLint
+        run: npm run lint
+
+      - name: Zbudowano produkcyjnie (Vite)
+        run: npm run build
