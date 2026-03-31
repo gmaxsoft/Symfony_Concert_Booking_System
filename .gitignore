@@ -1,0 +1,2 @@
+# Hasła i lokalna konfiguracja Dockera (docker-compose ładuje .env z tego katalogu)
+.env

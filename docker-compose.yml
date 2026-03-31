@@ -1,0 +1,23 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: concert_booking_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: concert_booking
+      MYSQL_USER: concert
+      # Z pliku .env obok tego compose (patrz .env.docker.example) — musi zgadzać się z DATABASE_URL w backend/.env
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-concert}
+    # Host 3307 → kontener 3306 (unika konfliktu z lokalnym MySQL na 3306)
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql_data:
